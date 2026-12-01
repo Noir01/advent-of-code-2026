@@ -1,0 +1,7 @@
+.{
+    .name = .advent_of_code_2026,
+    .version = "0.0.0",
+    .fingerprint = 0x7f74a1dd27595806,
+    .minimum_zig_version = "0.17.1",
+    .paths = .{ "build.zig", "build.zig.zon", "src", "README.md" },
+}
