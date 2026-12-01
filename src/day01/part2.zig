@@ -1,48 +1,51 @@
 const std = @import("std");
 
 const Entry = struct {
-    id: u32,
+    id: u10,
     count: usize,
 };
 
-fn compare(_: void, a: Entry, b: Entry) bool {
-    return a.count < b.count;
-}
-
 pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
-    var counts = std.AutoHashMap(u32, usize).init(allocator);
+    var counts = std.AutoHashMap(u10, usize).init(allocator);
     defer counts.deinit();
 
     var lines = std.mem.tokenizeAny(u8, input, "\n");
 
     while (lines.next()) |line| {
-        const id = try std.fmt.parseInt(u32, line, 10);
+        const id = try std.fmt.parseInt(u10, line, 10);
 
         const prev = counts.get(id) orelse 0;
         try counts.put(id, prev + 1);
     }
 
-    const entries = try allocator.alloc(Entry, counts.count());
-    defer allocator.free(entries);
+    var first: Entry = .{ .id = 0, .count = std.math.minInt(usize) };
+    var second: Entry = .{ .id = 0, .count = std.math.minInt(usize) };
+    var third: Entry = .{ .id = 0, .count = std.math.minInt(usize) };
 
     var iterator = counts.iterator();
-    var i: usize = 0;
-
     while (iterator.next()) |entry| {
-        entries[i] = .{
-            .id = entry.key_ptr.*,
-            .count = entry.value_ptr.*,
-        };
-        i += 1;
+        if (entry.value_ptr.* < first.count) {
+            third = second;
+            second = first;
+            first = .{
+                .id = entry.key_ptr.*,
+                .count = entry.value_ptr.*,
+            };
+        } else if (entry.value_ptr.* < second.count) {
+            third = second;
+            second = .{
+                .id = entry.key_ptr.*,
+                .count = entry.value_ptr.*,
+            };
+        } else if (entry.value_ptr.* < third.count) {
+            third = .{
+                .id = entry.key_ptr.*,
+                .count = entry.value_ptr.*,
+            };
+        }
     }
 
-    std.mem.sort(Entry, entries, {}, compare);
-
-    var product: u128 = 1;
-
-    for (entries[0..3]) |entry| {
-        product *= entry.id;
-    }
+    const product: u30 = @as(u30, first.id) * second.id * third.id;
 
     try writer.print("{d}\n", .{product});
 }
