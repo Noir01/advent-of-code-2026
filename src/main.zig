@@ -7,7 +7,10 @@ const Part = struct {
     solve: *const fn (std.mem.Allocator, []const u8, *Io.Writer) anyerror!void,
 };
 
-const parts = [_]Part{};
+const parts = [_]Part{
+    .{ .day = 1, .number = 1, .solve = @import("day01/part1.zig").solve },
+    .{ .day = 1, .number = 2, .solve = @import("day01/part2.zig").solve },
+};
 
 const Selection = struct {
     day: u8,
