@@ -9,6 +9,10 @@ const Color = enum {
     v,
 };
 
+fn parse(c: u8) !Color {
+    return std.meta.stringToEnum(Color, &.{c}) orelse error.InvalidColor;
+}
+
 fn steps(from: Color, to: Color) u3 {
     if (from == to) {
         return 6;
@@ -21,28 +25,17 @@ fn steps(from: Color, to: Color) u3 {
 }
 
 pub fn solve(_: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
-    var counts: [6]usize = @splat(0);
+    var min_non_red: usize = 6;
     for (input) |waypoint| {
-        counts[@backingInt(std.meta.stringToEnum(Color, &.{waypoint}).?)] += 1;
-    }
+        const color = try parse(waypoint);
+        const index: u3 = @backingInt(color);
 
-    var res: usize = 0;
-    var curr = Color.r;
-
-    // red
-    res += counts[0] * 6;
-
-    var i: u3 = 5;
-    while (i > 0) {
-        if (counts[i] != 0) {
-            res += steps(curr, @fromBackingInt(i));
-            curr = @fromBackingInt(i);
-            counts[i] -= 1;
+        if (index != 0) {
+            min_non_red = @min(min_non_red, index);
         }
-        res += counts[i] * 6;
-
-        i -= 1;
     }
+
+    const res = 6 * input.len - (6 - min_non_red);
 
     try writer.print("{d}\n", .{res});
 }
