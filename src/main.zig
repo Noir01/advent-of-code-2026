@@ -14,6 +14,8 @@ const parts = [_]Part{
     .{ .day = 2, .number = 2, .solve = @import("day02/part2.zig").solve },
     .{ .day = 3, .number = 1, .solve = @import("day03/part1.zig").solve },
     .{ .day = 3, .number = 2, .solve = @import("day03/part2.zig").solve },
+    .{ .day = 4, .number = 1, .solve = @import("day04/part1.zig").solve },
+    .{ .day = 4, .number = 2, .solve = @import("day04/part2.zig").solve },
 };
 
 const Selection = struct {
