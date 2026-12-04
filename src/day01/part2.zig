@@ -18,9 +18,9 @@ pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Wr
         try counts.put(id, prev + 1);
     }
 
-    var first: Entry = .{ .id = 0, .count = std.math.minInt(usize) };
-    var second: Entry = .{ .id = 0, .count = std.math.minInt(usize) };
-    var third: Entry = .{ .id = 0, .count = std.math.minInt(usize) };
+    var first: Entry = .{ .id = 0, .count = std.math.maxInt(usize) };
+    var second: Entry = .{ .id = 0, .count = std.math.maxInt(usize) };
+    var third: Entry = .{ .id = 0, .count = std.math.maxInt(usize) };
 
     var iterator = counts.iterator();
     while (iterator.next()) |entry| {
