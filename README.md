@@ -13,11 +13,11 @@ Create a file such as `src/day01/part1.zig` and register it in the `parts` array
 ```sh
 zig build run -- 1 1
 zig build run -- day01 part2 inputs/day01.sample.txt
-zig build run
+zig build run -- all
 zig build test
 zig fmt build.zig build.zig.zon src
 ```
 
-`zig build run` with no arguments runs registered parts that have inputs and skips stubs. The optional input path for a single part is relative to the project root or absolute.
+`zig build run -- all` and `zig build run` both run registered parts that have inputs and skip stubs. The optional input path for a single part is relative to the project root or absolute.
 
 Each part exports `pub fn solve(allocator: std.mem.Allocator, input: []const u8, output: *std.Io.Writer) !void`. Use the allocator for temporary memory. Write a number with `try output.print("{d}", .{answer});` or text with `try output.writeAll(answer);`. The runner adds the trailing newline. Add `test` blocks alongside the solution to run them with `zig build test`.
