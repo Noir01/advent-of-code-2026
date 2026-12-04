@@ -21,54 +21,40 @@ const Grid = struct {
     pub fn at(self: Grid, x: usize, y: usize) u8 {
         return self.data[y * self.stride + x];
     }
-
-    pub fn inBounds(self: Grid, x: isize, y: isize) bool {
-        return x >= 0 and y >= 0 and
-            x < signed(self.width) and
-            y < signed(self.height);
-    }
 };
 
-fn signed(n: usize) isize {
-    return @intCast(n);
-}
+const Point = struct { x: usize, y: usize };
 
-pub fn solve(_: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
+pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
     const grid = Grid.init(input);
+    var points: std.ArrayList(Point) = .empty;
+    defer points.deinit(allocator);
+
+    for (0..grid.height) |y| {
+        for (0..grid.width) |x| {
+            if (grid.at(x, y) == '#') {
+                try points.append(allocator, .{ .x = x, .y = y });
+            }
+        }
+    }
 
     var squares: usize = 0;
+    // Count each square from its side that goes down and either stays vertical or goes right.
+    for (points.items, 0..) |first, i| {
+        for (points.items[i + 1 ..]) |second| {
+            const dy = second.y - first.y;
+            // Rotation moves left by dy, and subsequent points are at least as far down.
+            if (dy > first.x) break;
+            if (dy == 0 or second.x < first.x) continue;
 
-    for (0..grid.height) |y1| {
-        for (0..grid.width) |x1| {
-            if (grid.at(x1, y1) != '#') {
-                continue;
-            }
+            const dx = second.x - first.x;
+            if (dx >= grid.height - second.y) continue;
 
-            for (0..grid.height) |y2| {
-                for (0..grid.width) |x2| {
-                    if (grid.at(x2, y2) != '#' or (x1 == x2 and y1 == y2)) {
-                        continue;
-                    }
-
-                    const v1 = .{ signed(x2) - signed(x1), signed(y2) - signed(y1) };
-                    if (!(v1[0] >= 0) or !(v1[1] > 0)) {
-                        continue;
-                    }
-
-                    // try rotating v1 by 90 degrees
-                    const v2 = .{ -v1[1], v1[0] };
-                    const x3 = signed(x1) + v2[0];
-                    const y3 = signed(y1) + v2[1];
-
-                    if (grid.inBounds(x3, y3) and grid.at(@intCast(x3), @intCast(y3)) == '#') {
-                        const x4 = x3 + v1[0];
-                        const y4 = y3 + v1[1];
-
-                        if (grid.inBounds(x4, y4) and grid.at(@intCast(x4), @intCast(y4)) == '#') {
-                            squares += 1;
-                        }
-                    }
-                }
+            // Rotate (dx, dy) to (-dy, dx) to find the other corners.
+            if (grid.at(first.x - dy, first.y + dx) == '#' and
+                grid.at(second.x - dy, second.y + dx) == '#')
+            {
+                squares += 1;
             }
         }
     }
