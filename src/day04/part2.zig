@@ -1,5 +1,23 @@
 const std = @import("std");
 
+fn isValid(barcode: []const u8, period: usize) bool {
+    for (0..period) |offset| {
+        var known: u8 = '?';
+        var i = offset;
+
+        while (i < barcode.len) : (i += period) {
+            const c = barcode[i];
+
+            if (c == '?') continue;
+            if (known != '?' and known != c) return false;
+
+            known = c;
+        }
+    }
+
+    return true;
+}
+
 pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
     const trimmed = std.mem.trim(u8, input, "?");
     const owned = try allocator.dupe(u8, trimmed);
@@ -19,24 +37,7 @@ pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Wr
 
     // try bigger and bigger splits
     for (1..length + 1) |x| {
-        const copy = try allocator.dupe(u8, barcode);
-        defer allocator.free(copy);
-
-        var valid_split = true;
-        for (0..length - x) |i| {
-            if (copy[i] != copy[i + x]) {
-                if (copy[i] == '?') {
-                    copy[i] = copy[i + x];
-                } else if (copy[i + x] == '?') {
-                    copy[i + x] = copy[i];
-                } else {
-                    valid_split = false;
-                    break;
-                }
-            }
-        }
-
-        if (valid_split) {
+        if (isValid(barcode, x)) {
             try writer.print("{d}\n", .{x});
             return;
         }

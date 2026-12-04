@@ -1,11 +1,27 @@
 const std = @import("std");
 
+fn isValid(barcode: []const u8, period: usize) bool {
+    for (0..period) |offset| {
+        var known: u8 = '?';
+        var i = offset;
+
+        while (i < barcode.len) : (i += period) {
+            const c = barcode[i];
+
+            if (c == '?') continue;
+            if (known != '?' and known != c) return false;
+
+            known = c;
+        }
+    }
+
+    return true;
+}
+
 pub fn solve(_: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
     var lines = std.mem.tokenizeScalar(u8, input, '\n');
 
     var result: usize = 0;
-
-    var buffer: [16]u8 = undefined;
 
     while (lines.next()) |line| {
         const barcode = std.mem.trim(u8, line, "?");
@@ -18,24 +34,7 @@ pub fn solve(_: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !v
 
         // try bigger and bigger splits
         for (1..length + 1) |x| {
-            @memcpy(buffer[0..barcode.len], barcode);
-            const copy = buffer[0..barcode.len];
-
-            var valid_split = true;
-            for (0..length - x) |i| {
-                if (copy[i] != copy[i + x]) {
-                    if (copy[i] == '?') {
-                        copy[i] = copy[i + x];
-                    } else if (copy[i + x] == '?') {
-                        copy[i + x] = copy[i];
-                    } else {
-                        valid_split = false;
-                        break;
-                    }
-                }
-            }
-
-            if (valid_split) {
+            if (isValid(barcode, x)) {
                 result += x;
                 break;
             }
