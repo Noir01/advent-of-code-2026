@@ -12,6 +12,11 @@ const Button = union(enum) {
     bksp: void,
 };
 
+const Results = struct {
+    visited: [10000]bool = @splat(false),
+    total: usize = 0,
+};
+
 fn press(button: Button, x: usize, buf: []u8) !usize {
     return switch (button) {
         .append => |y| x * 10 + y,
@@ -36,19 +41,21 @@ fn press(button: Button, x: usize, buf: []u8) !usize {
     };
 }
 
-fn dfs(x: usize, depth: usize, set: *std.AutoHashMap(usize, void), buttons: []const Button, buf: []u8) !void {
+fn dfs(x: usize, depth: usize, results: *Results, buttons: []const Button, buf: []u8) !void {
     if (depth == 0) {
-        try set.put(x, {});
+        if (results.visited[x]) return;
+        results.visited[x] = true;
+        results.total += x;
         return;
     }
 
     for (buttons) |button| {
         const y = try press(button, x, buf);
-        try dfs(y, depth - 1, set, buttons, buf);
+        try dfs(y, depth - 1, results, buttons, buf);
     }
 }
 
-pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
+pub fn solve(_: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
     var str_buttons = std.mem.tokenizeAny(u8, input, " \t\r\n");
     var buttons: [9]Button = undefined;
     var len: u8 = 0;
@@ -84,20 +91,10 @@ pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Wr
         len += 1;
     }
 
-    var set = std.AutoHashMap(usize, void).init(allocator);
-    defer set.deinit();
+    var results: Results = .{};
 
     var buf: [64]u8 = undefined;
 
-    try dfs(0, 3, &set, &buttons, &buf);
-
-    var it = set.keyIterator();
-
-    var result: usize = 0;
-
-    while (it.next()) |key| {
-        result += key.*;
-    }
-
-    try writer.print("{d}\n", .{result});
+    try dfs(0, 3, &results, &buttons, &buf);
+    try writer.print("{d}\n", .{results.total});
 }

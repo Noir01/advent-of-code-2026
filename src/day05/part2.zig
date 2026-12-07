@@ -12,6 +12,8 @@ const Button = union(enum) {
     bksp: void,
 };
 
+const Visited = [10000]bool;
+
 fn press(button: Button, x: usize, buf: []u8) !usize {
     return switch (button) {
         .append => |y| x * 10 + y,
@@ -36,17 +38,17 @@ fn press(button: Button, x: usize, buf: []u8) !usize {
     };
 }
 
-fn dfs(x: usize, set: *std.AutoHashMap(usize, void), buttons: []const Button, buf: []u8) !void {
+fn dfs(x: usize, visited: *Visited, buttons: []const Button, buf: []u8) !void {
     for (buttons) |button| {
         const y = try press(button, x, buf);
-        if (y <= 9999 and !set.contains(y)) {
-            try set.put(y, {});
-            try dfs(y, set, buttons, buf);
+        if (y < visited.len and !visited[y]) {
+            visited[y] = true;
+            try dfs(y, visited, buttons, buf);
         }
     }
 }
 
-pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
+pub fn solve(_: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
     var str_buttons = std.mem.tokenizeAny(u8, input, " \t\r\n");
     var buttons: [9]Button = undefined;
     var len: u8 = 0;
@@ -82,19 +84,16 @@ pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Wr
         len += 1;
     }
 
-    var set = std.AutoHashMap(usize, void).init(allocator);
-    defer set.deinit();
+    var visited: Visited = @splat(false);
 
     var buf: [64]u8 = undefined;
 
-    try dfs(0, &set, &buttons, &buf);
-
-    var it = set.keyIterator();
+    try dfs(0, &visited, &buttons, &buf);
 
     var result: usize = 0;
 
-    while (it.next()) |key| {
-        result += key.*;
+    for (&visited, 0..) |seen, y| {
+        if (seen) result += y;
     }
 
     try writer.print("{d}\n", .{result});
