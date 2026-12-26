@@ -22,6 +22,8 @@ const parts = [_]Part{
     .{ .day = 6, .number = 2, .solve = @import("day06/part2.zig").solve },
     .{ .day = 7, .number = 1, .solve = @import("day07/part1.zig").solve },
     .{ .day = 7, .number = 2, .solve = @import("day07/part2.zig").solve },
+    .{ .day = 8, .number = 1, .solve = @import("day08/part1.zig").solve },
+    .{ .day = 8, .number = 2, .solve = @import("day08/part2.zig").solve },
 };
 
 const ordered_parts = blk: {
