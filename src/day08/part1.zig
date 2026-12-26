@@ -1,13 +1,23 @@
 const std = @import("std");
 
-fn step(buf: []u8, len: usize, i: usize) usize {
-    const src = buf[i - 1 ..][0..i];
+fn getChar(seed: []const u8, position: usize) u8 {
+    var pos = position;
 
-    for (src, 0..) |c, x| {
-        buf[len + src.len - 1 - x] = c;
+    while (pos > seed.len) {
+        const n = pos - seed.len;
+
+        const j: usize = @intFromFloat(@ceil(
+            (@sqrt(1.0 + 8.0 * @as(f64, @floatFromInt(n))) - 1.0) / 2.0,
+        ));
+
+        const prev_len = seed.len + (j * (j - 1)) / 2;
+
+        const k = pos - prev_len;
+
+        pos = 2 * j - k;
     }
 
-    return len + src.len;
+    return seed[pos - 1];
 }
 
 pub fn solve(_: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
@@ -31,15 +41,7 @@ pub fn solve(_: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !v
     _ = tokens.next(); // Password start:
     const pass_len = try std.fmt.parseInt(usize, tokens.next().?, 10);
 
-    var buf: [4096]u8 = undefined;
-    @memcpy(buf[0..seed.len], seed);
-
-    var len = seed.len;
-    var i: usize = 1;
-
-    while (len < pass_start + pass_len) : (i += 1) {
-        len = step(&buf, len, i);
+    for (pass_start..pass_start + pass_len) |pos| {
+        try writer.writeByte(getChar(seed, pos));
     }
-
-    try writer.print("{s}", .{buf[pass_start - 1 ..][0..pass_len]});
 }
