@@ -45,21 +45,23 @@ fn findCommonNeighbor(
     unreachable;
 }
 
-pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
-    var nodes = try allocator.alloc(?Node, 100);
-    defer allocator.free(nodes);
-    @memset(nodes, null);
+pub fn solve(_: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
+    var nodes: [2048]?Node = @splat(null);
 
     var lines = std.mem.tokenizeAny(u8, input, "\t\r\n");
     while (lines.next()) |line| {
         var tokens = std.mem.tokenizeAny(u8, line, ",-");
 
         const source = try std.fmt.parseInt(usize, tokens.next().?, 10);
-        try ensureNode(allocator, &nodes, source);
+        if (nodes[source] == null) {
+            nodes[source] = Node{ .id = source };
+        }
 
         while (tokens.next()) |token| {
             const neighbor = try std.fmt.parseInt(usize, token, 10);
-            try ensureNode(allocator, &nodes, neighbor);
+            if (nodes[neighbor] == null) {
+                nodes[neighbor] = Node{ .id = neighbor };
+            }
 
             const a = &nodes[source].?;
             const x = &nodes[neighbor].?;
@@ -79,78 +81,34 @@ pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Wr
     }
     const side: usize = std.math.sqrt(count);
 
-    const grid = try allocator.alloc(*Node, side * side);
-    defer allocator.free(grid);
-
-    grid[0] = for (nodes) |*node| {
+    const corner: *Node = for (&nodes) |*node| {
         if (node.* != null and node.*.?.degree == 2)
             break &node.*.?;
     } else unreachable;
 
-    for (1..side - 1) |j| {
-        grid[j] = for (grid[j - 1].neighbors) |node| {
-            if (nodes[node].?.degree == 3 and
-                (j == 1 or &nodes[node].? != grid[j - 2]))
-            {
-                break &nodes[node].?;
-            }
-        } else unreachable;
+    var a = &nodes[corner.neighbors[0]].?;
+    var b = &nodes[corner.neighbors[1]].?;
+    var current = corner;
+
+    for (0..side / 2) |k| {
+        current = findCommonNeighbor(&nodes, a, b, current);
+
+        if (k + 1 == side / 2) break;
+
+        var next: [2]*Node = undefined;
+        var len: usize = 0;
+
+        for (current.neighbors) |id| {
+            const neighbor = &nodes[id].?;
+
+            if (neighbor == a or neighbor == b) continue;
+
+            next[len] = neighbor;
+            len += 1;
+        }
+
+        a, b = .{ next[0], next[1] };
     }
 
-    grid[side - 1] = for (grid[side - 2].neighbors) |node| {
-        if (nodes[node].?.degree == 2) {
-            break &nodes[node].?;
-        }
-    } else unreachable;
-
-    for (1..side - 1) |i| {
-        grid[i * side] = for (grid[(i - 1) * side].neighbors) |node| {
-            if (nodes[node].?.degree == 3 and
-                &nodes[node].? != grid[1] and
-                (i == 1 or &nodes[node].? != grid[(i - 2) * side]))
-            {
-                break &nodes[node].?;
-            }
-        } else unreachable;
-    }
-
-    grid[(side - 1) * side] = for (grid[(side - 2) * side].neighbors) |node| {
-        if (nodes[node].?.degree == 2) {
-            break &nodes[node].?;
-        }
-    } else unreachable;
-
-    for (1..side) |k| {
-        // Row (including the diagonal corner)
-        for (k..side) |j| {
-            grid[k * side + j] = findCommonNeighbor(
-                nodes,
-                grid[(k - 1) * side + j],
-                grid[k * side + j - 1],
-                grid[(k - 1) * side + j - 1],
-            );
-        }
-
-        // Column (excluding the already populated corner)
-        for (k + 1..side) |i| {
-            grid[i * side + k] = findCommonNeighbor(
-                nodes,
-                grid[(i - 1) * side + k],
-                grid[i * side + k - 1],
-                grid[(i - 1) * side + k - 1],
-            );
-        }
-    }
-
-    grid[(side - 1) * side + (side - 1)] = for (grid[(side - 1) * side + (side - 1) - 1].neighbors) |node| {
-        if (nodes[node].?.degree == 3) {
-            break &nodes[node].?;
-        }
-    } else unreachable;
-
-    const center = side / 2;
-
-    try writer.print("{d}\n", .{
-        grid[center * side + center].id,
-    });
+    try writer.print("{d}\n", .{current.id});
 }

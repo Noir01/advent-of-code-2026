@@ -6,75 +6,111 @@ const Node = struct {
     degree: usize = 0,
 };
 
-fn ensureNode(
-    allocator: std.mem.Allocator,
-    nodes: *[]?Node,
-    id: usize,
-) !void {
-    if (id >= nodes.len) {
-        const old_len = nodes.len;
-        var capacity = old_len;
-
-        while (capacity <= id) {
-            capacity *= 4;
-        }
-
-        nodes.* = try allocator.realloc(nodes.*, capacity);
-        @memset(nodes.*[old_len..], null);
-    }
-
-    if (nodes.*[id] == null) {
-        nodes.*[id] = Node{ .id = id };
-    }
-}
-
-fn findCommonNeighbor(
-    nodes: []?Node,
-    above: *Node,
-    left: *Node,
-    diagonal: *Node,
-) *Node {
-    for (above.neighbors[0..above.degree]) |a| {
-        if (&nodes[a].? == diagonal) continue;
-
-        for (left.neighbors[0..left.degree]) |b| {
-            if (a == b) return &nodes[a].?;
-        }
-    }
-
-    unreachable;
-}
-
 const Point = struct {
     x: isize,
     y: isize,
-};
 
-fn findPoint(grid: []*Node, side: usize, id: usize) Point {
-    for (grid, 0..) |node, idx| {
-        if (node.id == id) return .{
-            .x = @intCast(idx % side),
-            .y = @intCast(idx / side),
+    fn sub(a: Point, b: Point) Point {
+        return .{ .x = a.x - b.x, .y = a.y - b.y };
+    }
+
+    fn add(a: Point, b: Point) Point {
+        return .{ .x = a.x + b.x, .y = a.y + b.y };
+    }
+
+    fn transform(p: Point, swap: bool, sx: isize, sy: isize) Point {
+        return .{
+            .x = sx * (if (swap) p.y else p.x),
+            .y = sy * (if (swap) p.x else p.y),
         };
     }
+};
+
+fn straightAhead(
+    nodes: []?Node,
+    prev: *Node,
+    current: *Node,
+) ?*Node {
+    candidates: for (current.neighbors[0..current.degree]) |id| {
+        if (id == prev.id) continue;
+
+        const candidate = &nodes[id].?;
+
+        for (prev.neighbors[0..prev.degree]) |a| {
+            if (a == current.id) continue;
+
+            for (candidate.neighbors[0..candidate.degree]) |b| {
+                if (a == b) continue :candidates;
+            }
+        }
+
+        return candidate;
+    }
+
+    return null;
+}
+
+const Ray = struct {
+    endpoint: usize,
+    distance: isize,
+};
+
+fn walkToEdge(nodes: []?Node, start: *Node) Ray {
+    if (start.degree < 4) {
+        return .{ .endpoint = start.id, .distance = 0 };
+    }
+
+    var prev = start;
+    var current = &nodes[start.neighbors[0]].?;
+    var distance: isize = 1;
+
+    while (current.degree == 4) {
+        const next = straightAhead(nodes, prev, current).?;
+
+        prev = current;
+        current = next;
+        distance += 1;
+    }
+
+    return .{
+        .endpoint = current.id,
+        .distance = distance,
+    };
+}
+
+fn nextBoundary(
+    nodes: []?Node,
+    prev: *Node,
+    current: *Node,
+) *Node {
+    for (current.neighbors[0..current.degree]) |id| {
+        if (id == prev.id) continue;
+
+        const candidate = &nodes[id].?;
+
+        if (candidate.degree < 4) return candidate;
+    }
+
     unreachable;
 }
 
-pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
-    var nodes = try allocator.alloc(?Node, 100);
-    defer allocator.free(nodes);
-    @memset(nodes, null);
+pub fn solve(_: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
+    var nodes: [2048]?Node = @splat(null);
 
     var lines = std.mem.tokenizeAny(u8, input, "\t\r\n");
     while (lines.next()) |line| {
         var tokens = std.mem.tokenizeAny(u8, line, ",-");
 
         const source = try std.fmt.parseInt(usize, tokens.next().?, 10);
-        try ensureNode(allocator, &nodes, source);
+        if (nodes[source] == null) {
+            nodes[source] = Node{ .id = source };
+        }
 
         while (tokens.next()) |token| {
             const neighbor = try std.fmt.parseInt(usize, token, 10);
-            try ensureNode(allocator, &nodes, neighbor);
+            if (nodes[neighbor] == null) {
+                nodes[neighbor] = Node{ .id = neighbor };
+            }
 
             const a = &nodes[source].?;
             const x = &nodes[neighbor].?;
@@ -94,92 +130,97 @@ pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Wr
     }
     const side: usize = std.math.sqrt(count);
 
-    const grid = try allocator.alloc(*Node, side * side);
-    defer allocator.free(grid);
-
-    grid[0] = for (nodes) |*node| {
-        if (node.* != null and node.*.?.degree == 2)
-            break &node.*.?;
-    } else unreachable;
-
-    for (1..side - 1) |j| {
-        grid[j] = for (grid[j - 1].neighbors) |node| {
-            if (nodes[node].?.degree == 3 and
-                (j == 1 or &nodes[node].? != grid[j - 2]))
-            {
-                break &nodes[node].?;
-            }
-        } else unreachable;
-    }
-
-    grid[side - 1] = for (grid[side - 2].neighbors) |node| {
-        if (nodes[node].?.degree == 2) {
-            break &nodes[node].?;
-        }
-    } else unreachable;
-
-    for (1..side - 1) |i| {
-        grid[i * side] = for (grid[(i - 1) * side].neighbors) |node| {
-            if (nodes[node].?.degree == 3 and
-                &nodes[node].? != grid[1] and
-                (i == 1 or &nodes[node].? != grid[(i - 2) * side]))
-            {
-                break &nodes[node].?;
-            }
-        } else unreachable;
-    }
-
-    grid[(side - 1) * side] = for (grid[(side - 2) * side].neighbors) |node| {
-        if (nodes[node].?.degree == 2) {
-            break &nodes[node].?;
-        }
-    } else unreachable;
-
-    for (1..side) |k| {
-        // Row (including the diagonal corner)
-        for (k..side) |j| {
-            grid[k * side + j] = findCommonNeighbor(
-                nodes,
-                grid[(k - 1) * side + j],
-                grid[k * side + j - 1],
-                grid[(k - 1) * side + j - 1],
-            );
-        }
-
-        // Column (excluding the already populated corner)
-        for (k + 1..side) |i| {
-            grid[i * side + k] = findCommonNeighbor(
-                nodes,
-                grid[(i - 1) * side + k],
-                grid[i * side + k - 1],
-                grid[(i - 1) * side + k - 1],
-            );
-        }
-    }
-
-    grid[(side - 1) * side + (side - 1)] = for (grid[(side - 1) * side + (side - 1) - 1].neighbors) |node| {
-        if (nodes[node].?.degree == 3) {
-            break &nodes[node].?;
-        }
-    } else unreachable;
-
-    const p1 = findPoint(grid, side, 1);
-    const p2 = findPoint(grid, side, 2);
-    const target = findPoint(grid, side, 2026);
-
-    var vx = p2.x - p1.x;
-    var vy = p2.y - p1.y;
-
-    const reflected = .{ -vy, -vx };
-    vx, vy = reflected;
-
-    const dx = target.x - p1.x;
-    const dy = target.y - p1.y;
-
-    const result: Point = .{
-        .x = 47 - dy,
-        .y = 30 - dx,
+    const rays = [_]Ray{
+        walkToEdge(&nodes, &nodes[1].?),
+        walkToEdge(&nodes, &nodes[2].?),
+        walkToEdge(&nodes, &nodes[3].?),
+        walkToEdge(&nodes, &nodes[2026].?),
     };
 
-    try writer.print("{d},{d}", .{ result.x, result.y });
+    var points: [4]Point = undefined;
+
+    const max: isize = @intCast(side - 1);
+
+    const corner = blk: {
+        var current = &nodes[rays[0].endpoint].?;
+        if (current.degree == 2) break :blk current;
+
+        var prev = for (current.neighbors[0..current.degree]) |id| {
+            if (nodes[id].?.degree < 4)
+                break &nodes[id].?;
+        } else unreachable;
+
+        while (current.degree != 2) {
+            const next = nextBoundary(&nodes, prev, current);
+            prev = current;
+            current = next;
+        }
+
+        break :blk current;
+    };
+
+    var current = corner;
+    var prev = &nodes[corner.neighbors[1]].?;
+
+    for (0..4) |edge| {
+        for (0..side - 1) |i| {
+            const t: isize = @intCast(i);
+
+            for (rays, 0..) |ray, j| {
+                if (ray.endpoint != current.id) continue;
+
+                const d = ray.distance;
+
+                points[j] = switch (edge) {
+                    // Top, moving right
+                    0 => .{ .x = t, .y = d },
+
+                    // Right, moving down
+                    1 => .{ .x = max - d, .y = t },
+
+                    // Bottom, moving left
+                    2 => .{ .x = max - t, .y = max - d },
+
+                    // Left, moving up
+                    3 => .{ .x = d, .y = max - t },
+
+                    else => unreachable,
+                };
+            }
+
+            const next = nextBoundary(&nodes, prev, current);
+            prev = current;
+            current = next;
+        }
+    }
+
+    const expected = [_]Point{
+        .{ .x = 47, .y = 30 },
+        .{ .x = 29, .y = 59 },
+        .{ .x = 56, .y = 35 },
+    };
+
+    const signs = [_]isize{ -1, 1 };
+
+    for ([_]bool{ false, true }) |swap| {
+        for (signs) |sx| {
+            orientations: for (signs) |sy| {
+                for (1..3) |i| {
+                    const actual = points[i].sub(points[0]);
+                    const wanted = expected[i].sub(expected[0]);
+
+                    if (!std.meta.eql(actual.transform(swap, sx, sy), wanted))
+                        continue :orientations;
+                }
+
+                const delta = points[3].sub(points[0]);
+                const result = expected[0].add(delta.transform(swap, sx, sy));
+
+                try writer.print("{d},{d}", .{ result.x, result.y });
+                return;
+            }
+        }
+    }
+
+    unreachable;
 }
