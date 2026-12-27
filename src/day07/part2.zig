@@ -1,8 +1,8 @@
 const std = @import("std");
 
 const Point = struct {
-    x: isize,
-    y: isize,
+    x: i32,
+    y: i32,
 };
 
 const Instruction = struct {
@@ -25,14 +25,12 @@ fn parsePoint(str: []const u8) Point {
     var coords = std.mem.splitScalar(u8, str, ',');
 
     return .{
-        .x = std.fmt.parseInt(i64, coords.next().?, 10) catch unreachable,
-        .y = std.fmt.parseInt(i64, coords.next().?, 10) catch unreachable,
+        .x = std.fmt.parseInt(i32, coords.next().?, 10) catch unreachable,
+        .y = std.fmt.parseInt(i32, coords.next().?, 10) catch unreachable,
     };
 }
 
-const Int = i128;
-
-fn gcd(a: Int, b: Int) Int {
+fn gcd(a: i32, b: i32) i32 {
     var x = @abs(a);
     var y = @abs(b);
 
@@ -43,21 +41,6 @@ fn gcd(a: Int, b: Int) Int {
     }
 
     return @intCast(x);
-}
-
-fn normalize(row: []Int) void {
-    var divisor: Int = 0;
-
-    for (row) |v| {
-        divisor = gcd(divisor, v);
-        if (divisor == 1) return;
-    }
-
-    if (divisor == 0) return;
-
-    for (row) |*v| {
-        v.* = @divExact(v.*, divisor);
-    }
 }
 
 const IndexMap = std.StringHashMapUnmanaged(usize);
@@ -76,115 +59,175 @@ fn registerUnknown(
     try indices.put(allocator, name, indices.count());
 }
 
-fn addTerm(
-    row: []Int,
-    name: []const u8,
-    coefficient: Int,
-    indices: *const IndexMap,
-    resolved: *const PointMap,
-) void {
-    const n = row.len - 2;
+const Term = struct {
+    column: usize,
+    coefficient: i32,
+};
 
-    if (resolved.get(name)) |point| {
-        row[n] -= coefficient * point.x;
-        row[n + 1] -= coefficient * point.y;
-    } else {
-        row[indices.get(name).?] += coefficient;
-    }
-}
+const Row = struct {
+    terms: []Term,
+    len: usize = 0,
 
-fn solveRemaining(
-    allocator: std.mem.Allocator,
-    instructions: []const Instruction,
-    resolved: *const PointMap,
-) !Point {
-    var indices: IndexMap = .empty;
-    defer indices.deinit(allocator);
+    x: i32 = 0,
+    y: i32 = 0,
 
-    for (instructions) |inst| {
-        try registerUnknown(allocator, &indices, resolved, inst.target);
+    fn append(self: *Row, column: usize, coefficient: i32) void {
+        if (coefficient == 0) return;
 
-        switch (inst.location) {
-            .relative => |rel| {
-                try registerUnknown(allocator, &indices, resolved, rel.from);
-            },
-            .between => |btw| {
-                try registerUnknown(allocator, &indices, resolved, btw.first);
-                try registerUnknown(allocator, &indices, resolved, btw.second);
-            },
-        }
+        self.terms[self.len] = .{
+            .column = column,
+            .coefficient = coefficient,
+        };
+
+        self.len += 1;
     }
 
-    // X must be the last unknown.
-    const x_index: usize = indices.count();
-    try indices.put(allocator, "X", x_index);
-
-    const n: usize = indices.count();
-    const width = n + 2;
-
-    // One pivot equation per unknown.
-    const pivots = try allocator.alloc(?[]Int, n);
-    defer allocator.free(pivots);
-    @memset(pivots, null);
-
-    // Contiguous storage for all equations.
-    const matrix = try allocator.alloc(Int, instructions.len * width);
-    defer allocator.free(matrix);
-    @memset(matrix, 0);
-
-    for (instructions, 0..) |inst, i| {
-        const row = matrix[i * width ..][0..width];
-
-        switch (inst.location) {
-            .relative => |rel| {
-                row[n] = rel.offset.x;
-                row[n + 1] = rel.offset.y;
-
-                addTerm(row, inst.target, 1, &indices, resolved);
-                addTerm(row, rel.from, -1, &indices, resolved);
-            },
-            .between => |btw| {
-                addTerm(row, inst.target, 2, &indices, resolved);
-                addTerm(row, btw.first, -1, &indices, resolved);
-                addTerm(row, btw.second, -1, &indices, resolved);
-            },
+    // Insert in ascending column order
+    fn addTerm(
+        self: *Row,
+        name: []const u8,
+        coefficient: i32,
+        indices: *const IndexMap,
+        resolved: *const PointMap,
+    ) void {
+        if (resolved.get(name)) |point| {
+            self.x -= coefficient * @as(i32, @intCast(point.x));
+            self.y -= coefficient * @as(i32, @intCast(point.y));
+            return;
         }
 
-        // Eliminate previously encountered variables.
-        for (0..n) |col| {
-            if (row[col] == 0) continue;
+        const column = indices.get(name).?;
 
-            const pivot = pivots[col] orelse {
-                normalize(row[col..]);
-                pivots[col] = row;
-                break;
-            };
+        var i: usize = 0;
 
-            const divisor = gcd(row[col], pivot[col]);
+        while (i < self.len and self.terms[i].column < column) {
+            i += 1;
+        }
 
-            const a = @divExact(pivot[col], divisor);
-            const b = @divExact(row[col], divisor);
+        // Combine repeated occurrences of the same variable
+        if (i < self.len and self.terms[i].column == column) {
+            self.terms[i].coefficient += coefficient;
 
-            for (col..width) |j| {
-                row[j] = a * row[j] - b * pivot[j];
+            if (self.terms[i].coefficient == 0) {
+                std.mem.copyForwards(
+                    Term,
+                    self.terms[i .. self.len - 1],
+                    self.terms[i + 1 .. self.len],
+                );
+
+                self.len -= 1;
             }
 
-            normalize(row[col..]);
-        } else {
-            if (row[n] != 0 or row[n + 1] != 0) {
-                return error.InconsistentEquations;
-            }
+            return;
         }
+
+        // Make room for the new term
+        std.mem.copyBackwards(
+            Term,
+            self.terms[i + 1 .. self.len + 1],
+            self.terms[i..self.len],
+        );
+
+        self.terms[i] = .{
+            .column = column,
+            .coefficient = coefficient,
+        };
+
+        self.len += 1;
     }
 
-    const result = pivots[x_index] orelse
-        return error.Underdetermined;
+    fn normalize(self: *Row) void {
+        var divisor: i32 = 0;
 
-    return .{
-        .x = @intCast(@divExact(result[n], result[x_index])),
-        .y = @intCast(@divExact(result[n + 1], result[x_index])),
-    };
-}
+        for (self.terms[0..self.len]) |term| {
+            divisor = gcd(divisor, term.coefficient);
+            if (divisor == 1) return;
+        }
+
+        divisor = gcd(divisor, self.x);
+        if (divisor == 1) return;
+
+        divisor = gcd(divisor, self.y);
+        if (divisor <= 1) return;
+
+        for (self.terms[0..self.len]) |*term| {
+            term.coefficient = @divExact(term.coefficient, divisor);
+        }
+
+        self.x = @divExact(self.x, divisor);
+        self.y = @divExact(self.y, divisor);
+    }
+
+    // Compute result = a * self - b * pivot.
+    fn eliminate(self: *const Row, pivot: *const Row, buffer: []Term) Row {
+        const divisor = gcd(
+            self.terms[0].coefficient,
+            pivot.terms[0].coefficient,
+        );
+
+        const a = @divExact(pivot.terms[0].coefficient, divisor);
+        const b = @divExact(self.terms[0].coefficient, divisor);
+
+        var result = Row{
+            .terms = buffer,
+            .x = a * self.x - b * pivot.x,
+            .y = a * self.y - b * pivot.y,
+        };
+
+        // The first terms necessarily cancel, so skip both
+        var i: usize = 1;
+        var j: usize = 1;
+
+        while (i < self.len and j < pivot.len) {
+            const left = self.terms[i];
+            const right = pivot.terms[j];
+
+            if (left.column < right.column) {
+                result.append(
+                    left.column,
+                    a * left.coefficient,
+                );
+
+                i += 1;
+            } else if (left.column > right.column) {
+                result.append(
+                    right.column,
+                    -b * right.coefficient,
+                );
+
+                j += 1;
+            } else {
+                result.append(
+                    left.column,
+                    a * left.coefficient - b * right.coefficient,
+                );
+
+                i += 1;
+                j += 1;
+            }
+        }
+
+        // Append remaining terms from the current row
+        for (self.terms[i..self.len]) |term| {
+            result.append(
+                term.column,
+                a * term.coefficient,
+            );
+        }
+
+        // Append remaining terms from the pivot row
+        for (pivot.terms[j..pivot.len]) |term| {
+            result.append(
+                term.column,
+                -b * term.coefficient,
+            );
+        }
+
+        result.normalize();
+
+        return result;
+    }
+};
 
 pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Writer) !void {
     var lines = std.mem.tokenizeAny(u8, input, "\t\r\n");
@@ -239,70 +282,94 @@ pub fn solve(allocator: std.mem.Allocator, input: []const u8, writer: *std.Io.Wr
         });
     }
 
-    const result = while (true) {
-        if (resolved.get("X")) |point| break point;
+    var indices: IndexMap = .empty;
+    defer indices.deinit(allocator);
 
-        const before = instructions.items.len;
+    for (instructions.items) |inst| {
+        try registerUnknown(allocator, &indices, &resolved, inst.target);
 
-        var i: usize = 0;
-        while (i < instructions.items.len) {
-            const instruction = instructions.items[i];
-            var solved = false;
+        switch (inst.location) {
+            .relative => |rel| {
+                try registerUnknown(allocator, &indices, &resolved, rel.from);
+            },
+            .between => |btw| {
+                try registerUnknown(allocator, &indices, &resolved, btw.first);
+                try registerUnknown(allocator, &indices, &resolved, btw.second);
+            },
+        }
+    }
 
-            switch (instruction.location) {
-                .relative => |rel| {
-                    if (resolved.get(rel.from)) |from| {
-                        try resolved.put(allocator, instruction.target, .{
-                            .x = from.x + rel.offset.x,
-                            .y = from.y + rel.offset.y,
-                        });
-                        solved = true;
-                    } else if (resolved.get(instruction.target)) |to| {
-                        try resolved.put(allocator, rel.from, .{
-                            .x = to.x - rel.offset.x,
-                            .y = to.y - rel.offset.y,
-                        });
-                        solved = true;
-                    }
-                },
-                .between => |btw| {
-                    const first = resolved.get(btw.first);
-                    const second = resolved.get(btw.second);
-                    const mid = resolved.get(instruction.target);
+    const x_index: usize = indices.count();
+    try indices.put(allocator, "X", x_index);
 
-                    if (first != null and second != null) {
-                        try resolved.put(allocator, instruction.target, .{
-                            .x = @divExact(first.?.x + second.?.x, 2),
-                            .y = @divExact(first.?.y + second.?.y, 2),
-                        });
-                        solved = true;
-                    } else if (mid != null and first != null) {
-                        try resolved.put(allocator, btw.second, .{
-                            .x = 2 * mid.?.x - first.?.x,
-                            .y = 2 * mid.?.y - first.?.y,
-                        });
-                        solved = true;
-                    } else if (mid != null and second != null) {
-                        try resolved.put(allocator, btw.first, .{
-                            .x = 2 * mid.?.x - second.?.x,
-                            .y = 2 * mid.?.y - second.?.y,
-                        });
-                        solved = true;
-                    }
-                },
-            }
+    const n: usize = indices.count();
 
-            if (solved) {
-                _ = instructions.swapRemove(i);
-            } else {
-                i += 1;
+    const pivots = try allocator.alloc(?Row, n);
+    @memset(pivots, null);
+
+    defer {
+        for (pivots) |maybe_pivot| {
+            if (maybe_pivot) |pivot| {
+                allocator.free(pivot.terms);
             }
         }
 
-        if (instructions.items.len == before) {
-            break try solveRemaining(allocator, instructions.items, &resolved);
-        }
-    };
+        allocator.free(pivots);
+    }
 
-    try writer.print("{d},{d}\n", .{ result.x, result.y });
+    const storage = try allocator.alloc(Term, 2 * n);
+    defer allocator.free(storage);
+
+    for (instructions.items) |inst| {
+        var row = Row{
+            .terms = storage[0..n],
+        };
+
+        var scratch = storage[n..];
+
+        switch (inst.location) {
+            .relative => |rel| {
+                row.x = @intCast(rel.offset.x);
+                row.y = @intCast(rel.offset.y);
+
+                row.addTerm(inst.target, 1, &indices, &resolved);
+                row.addTerm(rel.from, -1, &indices, &resolved);
+            },
+            .between => |btw| {
+                row.addTerm(inst.target, 2, &indices, &resolved);
+                row.addTerm(btw.first, -1, &indices, &resolved);
+                row.addTerm(btw.second, -1, &indices, &resolved);
+            },
+        }
+
+        while (row.len != 0) {
+            const first = row.terms[0];
+            const col = first.column;
+
+            // All other variables have been eliminated
+            if (col == x_index) {
+                try writer.print("{d},{d}\n", .{ @as(i32, @divExact(row.x, first.coefficient)), @as(i32, @divExact(row.y, first.coefficient)) });
+            }
+
+            const pivot = pivots[col] orelse {
+                row.normalize();
+
+                // Persist only the nonzero terms
+                pivots[col] = .{
+                    .terms = try allocator.dupe(Term, row.terms[0..row.len]),
+                    .len = row.len,
+                    .x = row.x,
+                    .y = row.y,
+                };
+
+                break;
+            };
+
+            // Merge into scratch, then exchange buffers
+            const reduced = row.eliminate(&pivot, scratch);
+
+            scratch = row.terms;
+            row = reduced;
+        }
+    }
 }
